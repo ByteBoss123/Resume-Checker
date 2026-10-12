@@ -3,12 +3,15 @@ from sklearn.metrics.pairwise import cosine_similarity
 from sklearn.feature_extraction.text import TfidfVectorizer
 import numpy as np
 
-# Load once at startup
-model = SentenceTransformer("all-MiniLM-L6-v2")
+_model = None
 
 
 def embed(texts: list[str]) -> np.ndarray:
-    return model.encode(texts, normalize_embeddings=True)
+    # Loaded on first use so the scoring and metric functions can be tested without the model download
+    global _model
+    if _model is None:
+        _model = SentenceTransformer("all-MiniLM-L6-v2")
+    return _model.encode(texts, normalize_embeddings=True)
 
 
 def skill_overlap_score(resume_skills: list[str], job_skills: list[str]) -> float:
@@ -44,9 +47,12 @@ def rank_jobs(
     job_texts = [j["description"] for j in jobs]
 
     if use_baseline:
+        # Same 70/30 blend with skill overlap as the embedding ranker, so a comparison isolates
+        # the text-similarity method rather than crediting embeddings for the skill signal too
         scores = tfidf_scores(resume, job_texts)
         return sorted(
-            [{**j, "score": round(float(scores[i]), 4), "method": "tfidf"} for i, j in enumerate(jobs)],
+            [{**j, "score": round(0.7 * float(scores[i]) + 0.3 * skill_overlap_score(resume_skills, j.get("skills", [])), 4),
+              "text_score": round(float(scores[i]), 4), "method": "tfidf"} for i, j in enumerate(jobs)],
             key=lambda x: x["score"],
             reverse=True,
         )
